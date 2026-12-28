@@ -31,6 +31,14 @@ describe('provider profile persistence', () => {
     expect(readProviderProfiles(stored)[0]).not.toHaveProperty('apiKey');
   });
 
+  it('keeps a chosen reasoning effort and rejects a malformed one', () => {
+    const profile = { ...defaultProviderProfiles[0], reasoningEffort: 'high' };
+    expect(readProviderProfiles(JSON.stringify([profile]))).toEqual([profile]);
+    expect(upsertProviderProfile([], profile)).toEqual([profile]);
+    expect(upsertProviderProfile([], defaultProviderProfiles[0])[0]).not.toHaveProperty('reasoningEffort');
+    expect(readProviderProfiles(JSON.stringify([{ ...profile, reasoningEffort: 3 }]))).toEqual(defaultProviderProfiles);
+  });
+
   it.each([
     { maxContext: 1.5 },
     { maxOutput: 0 },

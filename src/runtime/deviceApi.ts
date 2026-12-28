@@ -6,9 +6,11 @@ import {
   PROVIDER_PROFILES_STORAGE_KEY,
   readProviderProfiles,
   type ProviderProfile,
+  type ProviderTestResult,
+  type ReasoningEffortResult,
 } from '../providerProfiles';
 
-const testDeviceProvider = async (profile: ProviderProfile, apiKey?: string) => {
+const testDeviceProvider = async (profile: ProviderProfile, apiKey?: string): Promise<ProviderTestResult> => {
   if (!isValidProviderLimit(profile.maxContext, MAX_PROVIDER_CONTEXT_TOKENS)
     || !isValidProviderLimit(profile.maxOutput, MAX_PROVIDER_OUTPUT_TOKENS)) {
     throw new Error('上下文与输出上限必须是合理的正整数。');
@@ -41,6 +43,8 @@ const deviceProviderApi = {
     return profile;
   },
   testProviderProfile: testDeviceProvider,
+  // Browser mode never calls a generation endpoint.
+  detectReasoningEfforts: async (_profile: ProviderProfile, _apiKey?: string): Promise<ReasoningEffortResult> => ({}),
 };
 
 export const deviceApi = {

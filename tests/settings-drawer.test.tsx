@@ -20,6 +20,7 @@ const renderSettings = async (overrides: Partial<ComponentProps<typeof SettingsD
     onStreamingOutputChange: vi.fn(), providerProfiles: profiles, activeProviderProfileId: profiles[0]!.id,
     onSelectProviderProfile: vi.fn(), onSaveProviderProfile: vi.fn(async (profile) => profile),
     onTestProviderProfile: vi.fn(async () => ({ ok: true as const, modelId: 'model-one' })),
+    onDetectReasoningEfforts: vi.fn(async () => ({})),
     providerRuntime: 'device', onLoadStorageLocation: vi.fn(async () => ({ location: 'Synthetic local storage' })),
     onClose: vi.fn(), ...overrides,
   };
@@ -40,6 +41,16 @@ const selectProfile = async (container: HTMLElement, id: string) => {
   if (!(select instanceof HTMLSelectElement)) throw new Error('Missing profile select.');
   await act(async () => { select.value = id; select.dispatchEvent(new Event('change', { bubbles: true })); });
 };
+const selectEffort = async (container: HTMLElement, value: string) => {
+  const select = container.querySelector('#provider-reasoning-effort');
+  if (!(select instanceof HTMLSelectElement)) throw new Error('Missing effort select.');
+  await act(async () => { select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); });
+};
+const selectValue = (container: HTMLElement, selector: string) => {
+  const select = container.querySelector(selector);
+  if (!(select instanceof HTMLSelectElement)) throw new Error(`Missing select ${selector}.`);
+  return select.value;
+};
 const submit = async (container: HTMLElement) => {
   await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
 };
@@ -54,6 +65,76 @@ beforeAll(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('settings drawer session lifecycle', () => {
+  it.each(['button', 'select'])('starts a blank profile via %s and saves it under a new id', async (via) => {
+    const { props, container, root } = await renderSettings({ providerRuntime: 'host' });
+    try {
+      if (via === 'button') await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="新建连接方案"]')!.click());
+      else await selectProfile(container, '');
+      expect(selectValue(container, '#provider-profile-select')).toBe('');
+      expect(container.querySelector<HTMLInputElement>('#provider-profile-name')?.value).toBe('');
+      await setInput(container.querySelector<HTMLInputElement>('#provider-profile-name')!, 'Synthetic three');
+      await setInput(container.querySelector<HTMLInputElement>('#provider-base-url')!, 'https://provider.example/v1');
+      await setInput(container.querySelector<HTMLInputElement>('#provider-model-id')!, 'model-three');
+      await setInput(container.querySelector<HTMLInputElement>('#provider-api-key')!, 'synthetic-key');
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="测试连接"]')!.click());
+      expect(vi.mocked(props.onTestProviderProfile).mock.calls[0]![0].id).toMatch(/^provider-/);
+      await submit(container);
+      const saved = vi.mocked(props.onSaveProviderProfile).mock.calls[0]![0];
+      expect(profiles.map(({ id }) => id)).not.toContain(saved.id);
+      expect(saved).toMatchObject({ name: 'Synthetic three', modelId: 'model-three' });
+    } finally { await act(async () => root.unmount()); }
+  });
+
+  it('narrows reasoning efforts after a test and saves the chosen level', async () => {
+    const onDetectReasoningEfforts = vi.fn(async () => ({ reasoningEfforts: ['low', 'medium', 'high'] }));
+    const { props, container, root } = await renderSettings({ providerRuntime: 'host', onDetectReasoningEfforts });
+    const options = () => [...container.querySelectorAll('#provider-reasoning-effort option')].map((option) => option.getAttribute('value'));
+    try {
+      expect(options()).toEqual(['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+      await selectEffort(container, 'xhigh');
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="测试连接"]')!.click());
+      expect(options()).toEqual(['', 'low', 'medium', 'high', 'xhigh']);
+      expect(container.querySelector('#provider-reasoning-effort-note')?.textContent).toContain('xhigh');
+      await selectEffort(container, 'medium');
+      expect(options()).toEqual(['', 'low', 'medium', 'high']);
+      await submit(container);
+      expect(props.onSaveProviderProfile).toHaveBeenLastCalledWith({ ...profiles[0], reasoningEffort: 'medium' }, undefined);
+      await selectEffort(container, '');
+      await submit(container);
+      expect(vi.mocked(props.onSaveProviderProfile).mock.lastCall![0].reasoningEffort).toBeUndefined();
+      await setInput(container.querySelector<HTMLInputElement>('#provider-model-id')!, 'another-model');
+      expect(options()).toEqual(['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+    } finally { await act(async () => root.unmount()); }
+  });
+
+  it('uses listed efforts without probing and keeps a successful test when probing fails', async () => {
+    const onTestProviderProfile = vi.fn<ComponentProps<typeof SettingsDrawer>['onTestProviderProfile']>()
+      .mockResolvedValueOnce({ ok: true, modelId: 'model-one', reasoningEfforts: ['low', 'max'] })
+      .mockResolvedValueOnce({ ok: true, modelId: 'model-one' });
+    const onDetectReasoningEfforts = vi.fn(async () => { throw new Error('synthetic probe failure'); });
+    const { container, root } = await renderSettings({ providerRuntime: 'host', onTestProviderProfile, onDetectReasoningEfforts });
+    const options = () => [...container.querySelectorAll('#provider-reasoning-effort option')].map((option) => option.getAttribute('value'));
+    const test = () => act(async () => container.querySelector<HTMLButtonElement>('[aria-label="测试连接"]')!.click());
+    try {
+      await test();
+      expect(options()).toEqual(['', 'low', 'max']);
+      expect(onDetectReasoningEfforts).not.toHaveBeenCalled();
+      await test();
+      expect(onDetectReasoningEfforts).toHaveBeenCalledOnce();
+      expect(options()).toHaveLength(7);
+      expect(container.querySelector('.provider-save-status')?.getAttribute('data-state')).toBe('success');
+    } finally { await act(async () => root.unmount()); }
+  });
+
+  it('adopts the current profile when profiles load after mount', async () => {
+    const { props, container, root } = await renderSettings({ providerProfiles: [] });
+    try {
+      expect(container.querySelector<HTMLInputElement>('#provider-profile-name')?.value).toBe('');
+      await act(async () => root.render(<SettingsDrawer {...props} providerProfiles={profiles} />));
+      expect(container.querySelector<HTMLInputElement>('#provider-profile-name')?.value).toBe(profiles[0]!.name);
+    } finally { await act(async () => root.unmount()); }
+  });
+
   it('keeps device keys per profile while mounted and clears them after unmount without browser storage writes', async () => {
     const writes = vi.spyOn(Storage.prototype, 'setItem');
     const { props, container, root } = await renderSettings();

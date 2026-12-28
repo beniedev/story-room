@@ -1,10 +1,10 @@
 import path from 'node:path';
-import type { ProviderProfile } from '../src/providerProfiles.ts';
+import type { ProviderProfile, ProviderTestResult, ReasoningEffortResult } from '../src/providerProfiles.ts';
 import type { PromptMessage, ProviderLimits } from '../src/types.ts';
 import type { ProviderGenerationResult } from './providerResult.ts';
 import { ProviderInputError } from './providers/errors.ts';
 import { readProviderConfig, resolveProviderCredentials, saveProviderProfile } from './providers/config.ts';
-import { generateProviderCompletion, testProviderConnection, type ProviderGenerationOptions } from './providers/completionClient.ts';
+import { generateProviderCompletion, probeReasoningEfforts, testProviderConnection, type ProviderGenerationOptions } from './providers/completionClient.ts';
 import { safeProfile, type ProviderConfig, type StoredProviderProfile } from './providers/profiles.ts';
 
 export { ProviderCancelledError, ProviderConnectionError, ProviderInputError } from './providers/errors.ts';
@@ -48,8 +48,12 @@ export class ProviderStore {
     return resolveProviderCredentials(await this.readConfig(), profile, apiKey);
   }
 
-  async test(profile: ProviderProfile, apiKey?: string): Promise<{ ok: true; modelId: string }> {
+  async test(profile: ProviderProfile, apiKey?: string): Promise<ProviderTestResult> {
     return testProviderConnection(await this.credentials(profile, apiKey));
+  }
+
+  async reasoningEfforts(profile: ProviderProfile, apiKey?: string): Promise<ReasoningEffortResult> {
+    return probeReasoningEfforts(await this.credentials(profile, apiKey));
   }
 
   async generate(

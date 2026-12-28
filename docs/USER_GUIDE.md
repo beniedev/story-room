@@ -182,7 +182,7 @@ Choose **保存连接方案** (Save connection profile). After the success messa
 
 - Choose an OpenAI-compatible service you trust. Generation may send the selected manuscript, material, confirmed earlier-section summaries, and request information such as the Book, chapter, and section titles to that service.
 
-Choosing **Test** checks connectivity and, when a model list is returned, whether it includes the entered Model ID. Testing does not save the profile, and a successful test does not prove that generation will work. Save the profile and try an actual generation to check that.
+Choosing **Test** checks connectivity and, when a model list is returned, whether it includes the entered Model ID. It also detects which reasoning effort levels the model supports, and the list then shows only those levels. When the model list does not state them, the app sends a few very short requests without manuscript text to the generation endpoint, which may cost a small amount. Testing does not save the profile, and a successful test does not prove that generation will work. Save the profile and try an actual generation to check that.
 
 Keys are stored in a separate plaintext configuration file on the local host, outside the Book. Enter real keys only for a trusted service. Do not put keys in manuscripts, JSON backups, or issue reports.
 
@@ -259,6 +259,6 @@ The guide uses English operation names for readability. The running interface cu
 | Model connections / New connection profile | 模型连接 / 新连接方案 |
 | Connection profile / Save connection profile | 连接方案 / 保存连接方案 |
 | Profile name / API Key / URL / Model ID | 方案名称 / API Key / URL / 模型 ID |
-| Max context / Max output / Test | 最大上下文 / 最大输出 / 测试 |
+| Max context / Max output / Reasoning effort / Test | 最大上下文 / 最大输出 / 推理强度（effort） / 测试 |
 | Skin / Global font / Font size | 皮肤 / 全局字体 / 字号大小 |
 | Reload current Book | 重新载入当前书目 |
