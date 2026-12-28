@@ -40,6 +40,11 @@ const selectProfile = async (container: HTMLElement, id: string) => {
   if (!(select instanceof HTMLSelectElement)) throw new Error('Missing profile select.');
   await act(async () => { select.value = id; select.dispatchEvent(new Event('change', { bubbles: true })); });
 };
+const selectValue = (container: HTMLElement, selector: string) => {
+  const select = container.querySelector(selector);
+  if (!(select instanceof HTMLSelectElement)) throw new Error(`Missing select ${selector}.`);
+  return select.value;
+};
 const submit = async (container: HTMLElement) => {
   await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
 };
@@ -54,6 +59,33 @@ beforeAll(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('settings drawer session lifecycle', () => {
+  it.each(['button', 'select'])('starts a blank profile via %s and saves it under a new id', async (via) => {
+    const { props, container, root } = await renderSettings({ providerRuntime: 'host' });
+    try {
+      if (via === 'button') await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="新建连接方案"]')!.click());
+      else await selectProfile(container, '');
+      expect(selectValue(container, '#provider-profile-select')).toBe('');
+      expect(container.querySelector<HTMLInputElement>('#provider-profile-name')?.value).toBe('');
+      await setInput(container.querySelector<HTMLInputElement>('#provider-profile-name')!, 'Synthetic three');
+      await setInput(container.querySelector<HTMLInputElement>('#provider-base-url')!, 'https://provider.example/v1');
+      await setInput(container.querySelector<HTMLInputElement>('#provider-model-id')!, 'model-three');
+      await setInput(container.querySelector<HTMLInputElement>('#provider-api-key')!, 'synthetic-key');
+      await submit(container);
+      const saved = vi.mocked(props.onSaveProviderProfile).mock.calls[0]![0];
+      expect(profiles.map(({ id }) => id)).not.toContain(saved.id);
+      expect(saved).toMatchObject({ name: 'Synthetic three', modelId: 'model-three' });
+    } finally { await act(async () => root.unmount()); }
+  });
+
+  it('adopts the current profile when profiles load after mount', async () => {
+    const { props, container, root } = await renderSettings({ providerProfiles: [] });
+    try {
+      expect(container.querySelector<HTMLInputElement>('#provider-profile-name')?.value).toBe('');
+      await act(async () => root.render(<SettingsDrawer {...props} providerProfiles={profiles} />));
+      expect(container.querySelector<HTMLInputElement>('#provider-profile-name')?.value).toBe(profiles[0]!.name);
+    } finally { await act(async () => root.unmount()); }
+  });
+
   it('keeps device keys per profile while mounted and clears them after unmount without browser storage writes', async () => {
     const writes = vi.spyOn(Storage.prototype, 'setItem');
     const { props, container, root } = await renderSettings();

@@ -85,7 +85,7 @@ export function SettingsDrawer({
     setEditingId(currentProfile.id);
     setProfileDraft({ ...currentProfile });
     setProfileBaseline({ profile: { ...currentProfile }, key: sessionKeys[currentProfile.id] ?? '' });
-  }, [currentProfile, editingId]);
+  }, [currentProfile?.id]);
   const performCloseDrawer = () => dialogRef.current?.close();
   const clearConnectionResult = () => {
     setConnectionStatus('');
