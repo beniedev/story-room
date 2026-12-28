@@ -1,5 +1,5 @@
 import type { Book, BookIndexEntry, ContextPlanPreview, GenerationRequest } from '../types';
-import type { ProviderProfile } from '../providerProfiles';
+import type { ProviderProfile, ProviderTestResult, ReasoningEffortResult } from '../providerProfiles';
 import { request } from './hostRequest';
 import { parseGenerationResult, streamRequest } from './generationStream';
 
@@ -41,7 +41,11 @@ export const hostApi = {
     method: 'POST',
     body: JSON.stringify({ profile, apiKey }),
   }),
-  testProviderProfile: (profile: ProviderProfile, apiKey?: string) => request<{ ok: true; modelId: string }>('/api/provider-test', {
+  testProviderProfile: (profile: ProviderProfile, apiKey?: string) => request<ProviderTestResult>('/api/provider-test', {
+    method: 'POST',
+    body: JSON.stringify({ profile, apiKey }),
+  }),
+  detectReasoningEfforts: (profile: ProviderProfile, apiKey?: string) => request<ReasoningEffortResult>('/api/provider-efforts', {
     method: 'POST',
     body: JSON.stringify({ profile, apiKey }),
   }),

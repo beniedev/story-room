@@ -20,6 +20,7 @@ const knownRouteMethods: Record<string, string[]> = {
   '/api/books/import': ['POST'],
   '/api/providers': ['GET', 'POST'],
   '/api/provider-test': ['POST'],
+  '/api/provider-efforts': ['POST'],
   '/api/context-plan': ['POST'],
   '/api/generate': ['POST'],
 };
@@ -57,6 +58,10 @@ export const createStoryServer = (
       if (request.method === 'POST' && url.pathname === '/api/provider-test') {
         const body = await readProviderBody(request);
         return sendJson(response, 200, await providerStore.test(body.profile, body.apiKey));
+      }
+      if (request.method === 'POST' && url.pathname === '/api/provider-efforts') {
+        const body = await readProviderBody(request);
+        return sendJson(response, 200, await providerStore.reasoningEfforts(body.profile, body.apiKey));
       }
       if (request.method === 'POST' && url.pathname === '/api/books') {
         const body = await readBody(request);

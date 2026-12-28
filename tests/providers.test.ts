@@ -478,7 +478,7 @@ describe('local provider store', () => {
       choices: [{ message: { content: 'Synthetic completion.' }, finish_reason: 'stop' }],
     })));
 
-    await expect(store.list()).resolves.toEqual([profile]);
+    await expect(store.list()).resolves.toEqual([{ ...profile, reasoningEffort: 'low' }]);
     await expect(store.getContextLimits(profile.id)).resolves.toEqual({ maxContext: profile.maxContext, maxOutput: profile.maxOutput });
     await expect(store.generate(profile.id, [{ role: 'user', content: 'Synthetic input.', blockIds: ['synthetic-block'] }]))
       .resolves.toEqual({ draft: 'Synthetic completion.', finishReason: 'stop' });
@@ -496,6 +496,77 @@ describe('local provider store', () => {
     });
     expect(new Headers(request?.headers).get('authorization')).toBe('Bearer synthetic-config-key');
     expect(String(request?.body)).not.toContain('synthetic-config-key');
+  });
+
+  it('keeps the chosen reasoning effort through list, save and generation', async () => {
+    const store = await makeStore();
+    const profile = profileAt('https://provider.synthetic/v1', { reasoningEffort: 'xhigh' });
+    await expect(store.save(profile, 'synthetic-effort-key')).resolves.toEqual(profile);
+    const listed = (await store.list()).find((item) => item.id === profile.id)!;
+    expect(listed).toEqual(profile);
+    await store.save({ ...listed, name: 'Renamed' });
+    expect((await store.list()).find((item) => item.id === profile.id)?.reasoningEffort).toBe('xhigh');
+
+    const { reasoningEffort: _removed, ...withoutEffort } = listed;
+    await store.save(withoutEffort);
+    expect((await store.list()).find((item) => item.id === profile.id)).not.toHaveProperty('reasoningEffort');
+    await expect(store.save({ ...profile, reasoningEffort: 3 as unknown as string })).rejects.toThrow(ProviderInputError);
+  });
+
+  it('reads reasoning efforts from the model list without calling generation', async () => {
+    const urls: string[] = [];
+    const { baseUrl } = await startServer((request, response) => {
+      urls.push(request.url ?? '');
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ data: [{
+        id: 'test-model', reasoning: { supported_efforts: ['max', 'high', 'low', 'none', 7] },
+      }] }));
+    });
+    const store = await makeStore();
+    await expect(store.test(profileAt(baseUrl), 'synthetic-test-key'))
+      .resolves.toEqual({ ok: true, modelId: 'test-model', reasoningEfforts: ['low', 'high', 'max'] });
+    expect(urls).toEqual(['/v1/models']);
+  });
+
+  const probeEfforts = async (statusFor: (effort: string) => number) => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const { baseUrl } = await startServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+      request.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+        bodies.push(body);
+        response.statusCode = statusFor(String(body.reasoning_effort));
+        response.end('{}');
+      });
+    });
+    const store = await makeStore();
+    return { result: await store.reasoningEfforts(profileAt(baseUrl), 'synthetic-test-key'), bodies };
+  };
+
+  it('probes generation for supported reasoning efforts when the model list has none', async () => {
+    const { result, bodies } = await probeEfforts((effort) => ['low', 'medium', 'high'].includes(effort) ? 200 : 400);
+    expect(result).toEqual({ reasoningEfforts: ['low', 'medium', 'high'] });
+    expect(bodies.every((body) => Number(body.max_tokens) <= 16)).toBe(true);
+  });
+
+  it('reports no efforts when the service accepts an unknown value or rejects every level', async () => {
+    expect((await probeEfforts(() => 200)).result.reasoningEfforts).toEqual([]);
+    expect((await probeEfforts(() => 400)).result.reasoningEfforts).toEqual([]);
+  });
+
+  it('leaves efforts unknown on rate limits instead of hiding levels', async () => {
+    const limited = await probeEfforts(() => 429);
+    expect(limited.result).toEqual({});
+    const partly = await probeEfforts((effort) => effort === 'high' ? 429 : ['low', 'medium'].includes(effort) ? 200 : 400);
+    expect(partly.result.reasoningEfforts).toEqual(['low', 'medium', 'high']);
+  });
+
+  it('refuses to probe a blocked destination', async () => {
+    const store = await makeStore();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    await expect(store.reasoningEfforts(profileAt('http://169.254.169.254/v1'), 'synthetic-test-key')).rejects.toThrow(ProviderInputError);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('omits penalty fields when the profile does not set them', async () => {

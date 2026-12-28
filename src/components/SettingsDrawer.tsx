@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { X } from 'lucide-react';
-import type { ProviderProfile } from '../providerProfiles';
+import type { ProviderProfile, ProviderTestResult, ReasoningEffortResult } from '../providerProfiles';
 import type { ThemeName } from '../types';
 import { ProviderSettings } from './ProviderSettings';
 import { AppearanceSettings, type ManuscriptFontFamily } from './AppearanceSettings';
@@ -22,6 +22,7 @@ export function SettingsDrawer({
   onSelectProviderProfile,
   onSaveProviderProfile,
   onTestProviderProfile,
+  onDetectReasoningEfforts,
   providerRuntime,
   onLoadStorageLocation,
   onClose,
@@ -39,7 +40,8 @@ export function SettingsDrawer({
   activeProviderProfileId: string;
   onSelectProviderProfile: (id: string) => void;
   onSaveProviderProfile: (profile: ProviderProfile, apiKey?: string) => Promise<ProviderProfile>;
-  onTestProviderProfile: (profile: ProviderProfile, apiKey?: string) => Promise<{ ok: true; modelId: string }>;
+  onTestProviderProfile: (profile: ProviderProfile, apiKey?: string) => Promise<ProviderTestResult>;
+  onDetectReasoningEfforts: (profile: ProviderProfile, apiKey?: string) => Promise<ReasoningEffortResult>;
   providerRuntime: 'host' | 'device';
   onLoadStorageLocation: () => Promise<{ location: string }>;
   onClose: () => void;
@@ -65,6 +67,7 @@ export function SettingsDrawer({
   const [apiKeyDraft, setApiKeyDraft] = useState('');
   const [connectionStatus, setConnectionStatus] = useState('');
   const [connectionState, setConnectionState] = useState<'idle' | 'testing' | 'saving' | 'success' | 'error'>('idle');
+  const [detectedEfforts, setDetectedEfforts] = useState<{ target: string; levels?: string[] }>();
   const [storageLocation, setStorageLocation] = useState('正在读取本地地址…');
   const [discardOperation, setDiscardOperation] = useState<DialogOperationState>(idleDialogOperation);
   const discardChangesDialog = useRef<HTMLDialogElement>(null);
@@ -86,6 +89,7 @@ export function SettingsDrawer({
     setProfileDraft({ ...currentProfile });
     setProfileBaseline({ profile: { ...currentProfile }, key: sessionKeys[currentProfile.id] ?? '' });
   }, [currentProfile?.id]);
+  const effortTarget = (profile: ProviderProfile) => JSON.stringify([profile.baseUrl.trim(), profile.modelId.trim()]);
   const performCloseDrawer = () => dialogRef.current?.close();
   const clearConnectionResult = () => {
     setConnectionStatus('');
@@ -203,7 +207,13 @@ export function SettingsDrawer({
     setConnectionState('testing');
     setConnectionStatus('正在测试连接…');
     try {
-      await onTestProviderProfile({ ...profileDraft, baseUrl, modelId }, apiKeyDraft || undefined);
+      const candidate = { ...profileDraft, id: editingId || makeId('provider'), baseUrl, modelId };
+      let { reasoningEfforts } = await onTestProviderProfile(candidate, apiKeyDraft || undefined);
+      if (!reasoningEfforts && providerRuntime === 'host') {
+        setConnectionStatus('连接正常，正在识别推理强度档位…');
+        ({ reasoningEfforts } = await onDetectReasoningEfforts(candidate, apiKeyDraft || undefined).catch(() => ({ reasoningEfforts: undefined })));
+      }
+      setDetectedEfforts({ target: effortTarget(profileDraft), levels: reasoningEfforts });
       setConnectionState('success');
       setConnectionStatus('已访问 /models，模型列表已返回；未验证实际生成参数。');
     } catch (error) {
@@ -244,6 +254,7 @@ export function SettingsDrawer({
         connectionState={connectionState}
         profileDraft={profileDraft}
         apiKeyDraft={apiKeyDraft}
+        supportedEfforts={detectedEfforts?.target === effortTarget(profileDraft) ? detectedEfforts.levels : undefined}
         providerRuntime={providerRuntime}
         connectionStatus={connectionStatus}
         onRequestSettingsAction={(action) => requestSettingsAction(action)}

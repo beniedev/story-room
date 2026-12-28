@@ -1,3 +1,4 @@
+import { REASONING_EFFORTS, type ProviderTestResult, type ReasoningEffortResult } from '../../src/providerProfiles.ts';
 import type { PromptMessage } from '../../src/types.ts';
 import { readProviderSse, ProviderStreamProtocolError } from '../providerStream.ts';
 import { finishReasonAllowsEmptyDraft, mapProviderFinishReason, type ProviderGenerationResult } from '../providerResult.ts';
@@ -22,7 +23,52 @@ const readErrorStatus = (status: number) => status === 401 || status === 403
   ? 'Provider 拒绝了本机凭据。'
   : `Provider 返回 HTTP ${status}。`;
 
-export const testProviderConnection = async (candidate: StoredProviderProfile): Promise<{ ok: true; modelId: string }> => {
+const samplingBody = (profile: StoredProviderProfile) => ({
+  temperature: profile.temperature ?? 1,
+  top_p: profile.topP ?? 1,
+  ...(profile.frequencyPenalty !== undefined ? { frequency_penalty: profile.frequencyPenalty } : {}),
+  ...(profile.presencePenalty !== undefined ? { presence_penalty: profile.presencePenalty } : {}),
+});
+
+// Some services silently ignore reasoning_effort, so an invalid value is sent as a control.
+export const probeReasoningEfforts = async (candidate: StoredProviderProfile): Promise<ReasoningEffortResult> => {
+  if (candidate.kind === 'fake') return {};
+  const parsed = parseProviderUrl(candidate.baseUrl);
+  await assertAllowedDestination(parsed);
+  const probe = async (effort: string) => {
+    try {
+      const response = await fetch(endpoint(parsed.url, 'chat/completions'), {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${candidate.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: candidate.modelId,
+          messages: [{ role: 'user', content: 'Hi' }],
+          max_tokens: 16,
+          ...samplingBody(candidate),
+          reasoning_effort: effort,
+        }),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(20_000),
+      });
+      await response.body?.cancel();
+      return response.status;
+    } catch {
+      return 0;
+    }
+  };
+  const [control, ...statuses] = await Promise.all(['not-a-level', ...REASONING_EFFORTS].map(probe));
+  const accepted = (status?: number) => status !== undefined && status >= 200 && status < 300;
+  const rejected = (status?: number) => status === 400 || status === 422;
+  if (accepted(control) || statuses.every(rejected)) return { reasoningEfforts: [] };
+  if (!statuses.some(accepted)) return {};
+  return { reasoningEfforts: REASONING_EFFORTS.filter((_, index) => !rejected(statuses[index])) };
+};
+
+export const testProviderConnection = async (candidate: StoredProviderProfile): Promise<ProviderTestResult> => {
   if (candidate.kind === 'fake') return { ok: true, modelId: candidate.modelId };
   const parsed = parseProviderUrl(candidate.baseUrl);
   await assertAllowedDestination(parsed);
@@ -40,14 +86,23 @@ export const testProviderConnection = async (candidate: StoredProviderProfile): 
     throw new ProviderConnectionError('Provider 重定向被拒绝。');
   }
   if (!response.ok) throw new ProviderConnectionError(readErrorStatus(response.status));
-  const payload = await readProviderJson(response) as { data?: Array<{ id?: unknown }> };
+  const payload = await readProviderJson(response) as {
+    data?: Array<{ id?: unknown; reasoning?: { supported_efforts?: unknown } | null }>;
+  };
   const ids = Array.isArray(payload.data)
     ? payload.data.map((item) => item?.id).filter((id): id is string => typeof id === 'string')
     : [];
   if (ids.length && !ids.includes(candidate.modelId)) {
     throw new ProviderConnectionError('连接成功，但模型列表中没有这个模型 ID。');
   }
-  return { ok: true, modelId: candidate.modelId };
+  const listed = Array.isArray(payload.data)
+    ? payload.data.find((item) => item?.id === candidate.modelId)?.reasoning?.supported_efforts
+    : undefined;
+  return {
+    ok: true,
+    modelId: candidate.modelId,
+    ...(Array.isArray(listed) ? { reasoningEfforts: REASONING_EFFORTS.filter((effort) => listed.includes(effort)) } : {}),
+  };
 };
 
 export const generateProviderCompletion = async (
@@ -65,10 +120,7 @@ export const generateProviderCompletion = async (
     model: profile.modelId,
     messages: messages.map(({ role, content }) => ({ role, content })),
     max_tokens: profile.maxOutput,
-    temperature: profile.temperature ?? 1,
-    top_p: profile.topP ?? 1,
-    ...(profile.frequencyPenalty !== undefined ? { frequency_penalty: profile.frequencyPenalty } : {}),
-    ...(profile.presencePenalty !== undefined ? { presence_penalty: profile.presencePenalty } : {}),
+    ...samplingBody(profile),
     ...(stream ? { stream: true } : {}),
     ...(profile.reasoningEffort ? { reasoning_effort: profile.reasoningEffort } : {}),
     ...(profile.verbosity ? { verbosity: profile.verbosity } : {}),

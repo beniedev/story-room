@@ -48,7 +48,7 @@ In local-host mode, guide the user to **设置 → 模型连接** (Settings → 
 
 Choose **保存连接方案** (Save connection profile) after entering the fields. The success callback selects the saved profile automatically; confirm the name and model beneath **Model connections** and at the top of the manuscript page. Select an existing profile through **连接方案** (Connection profile), handling any unsaved-change prompt first. Testing neither saves a profile nor replaces verification of real generation.
 
-**测试** (Test) checks `/models` connectivity and model matching when a list is returned. It does not prove that `/chat/completions` accepts the generation parameters. The initial built-in test connection is not a real model service; its output does not prove real AI is available. If service details are missing, finish installation and clearly identify the fields the user must enter locally. Do not substitute test mode for that delivery. Collect only sanitized error information, without credentials, manuscript text, raw requests, or configuration.
+**测试** (Test) checks `/models` connectivity and model matching when a list is returned. In local-host mode, when that list does not state reasoning effort levels, it also sends a few very short requests without manuscript text to `/chat/completions` to detect them, which may cost a small amount. It does not prove that `/chat/completions` accepts the generation parameters. The initial built-in test connection is not a real model service; its output does not prove real AI is available. If service details are missing, finish installation and clearly identify the fields the user must enter locally. Do not substitute test mode for that delivery. Collect only sanitized error information, without credentials, manuscript text, raw requests, or configuration.
 
 ### 5. Guide the first writing session and backup
 
@@ -180,7 +180,7 @@ The usual entry points are `src/providerProfiles.ts`, `src/api.ts`, `src/compone
 
 - Local-host can save Fake or OpenAI-compatible profiles. Handle the key in the separate Provider configuration under the existing rules; never put it in the Book, JSON, fixture, logs, or error text.
 - Device generation remains Fake. A connection test may temporarily send the key to the entered `/models` URL; page scripts can read it while the request runs, but the application does not persist it.
-- “Test succeeded” means only that `/models` was reachable and, when a list exists, that the model ID was found. It does not prove `/chat/completions` parameter compatibility.
+- “Test succeeded” means only that `/models` was reachable and, when a list exists, that the model ID was found. Reasoning effort detection is separate and never fails the test. It does not prove `/chat/completions` parameter compatibility.
 - The context plan determines what the Provider actually receives. Interface changes must not bypass Book isolation or echo raw internal messages to the UI.
 
 ### Changing Section Memory or previous-text selection

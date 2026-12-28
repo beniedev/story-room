@@ -1032,6 +1032,7 @@ function App() {
         onSelectProviderProfile={setActiveProviderProfileId}
         onSaveProviderProfile={saveProviderProfile}
         onTestProviderProfile={api.testProviderProfile}
+        onDetectReasoningEfforts={api.detectReasoningEfforts}
         providerRuntime={api.runtime}
         onLoadStorageLocation={api.storageLocation}
         onClose={() => settingsTrigger.current?.focus()}

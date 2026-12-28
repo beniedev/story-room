@@ -1,6 +1,6 @@
 import type { FormEvent } from 'react';
 import { Check, ChevronDown, KeyRound, Plus, PlugZap } from 'lucide-react';
-import type { ProviderProfile } from '../providerProfiles';
+import { REASONING_EFFORTS, type ProviderProfile } from '../providerProfiles';
 
 export type ProviderConnectionState = 'idle' | 'testing' | 'saving' | 'success' | 'error';
 
@@ -11,6 +11,7 @@ export type ProviderSettingsProps = {
   connectionState: ProviderConnectionState;
   profileDraft: ProviderProfile;
   apiKeyDraft: string;
+  supportedEfforts?: string[];
   providerRuntime: 'host' | 'device';
   connectionStatus: string;
   onRequestSettingsAction: (action: 'new' | ProviderProfile) => void;
@@ -28,6 +29,7 @@ export function ProviderSettings({
   connectionState,
   profileDraft,
   apiKeyDraft,
+  supportedEfforts,
   providerRuntime,
   connectionStatus,
   onRequestSettingsAction,
@@ -37,6 +39,16 @@ export function ProviderSettings({
   onSubmitProfile,
   onTestProfileConnection,
 }: ProviderSettingsProps) {
+  const effort = profileDraft.reasoningEffort ?? '';
+  const levels = supportedEfforts ?? REASONING_EFFORTS;
+  const effortUnavailable = Boolean(effort && supportedEfforts && !supportedEfforts.includes(effort));
+  const effortNote = !supportedEfforts
+    ? '点“测试”可识别这个模型支持的档位。'
+    : !supportedEfforts.length
+      ? '这个服务没有可用的推理强度档位，请使用模型默认。'
+      : effortUnavailable
+        ? `这个模型不支持 ${effort}，请改选其他档位。`
+        : `已识别支持的档位：${supportedEfforts.join('、')}。`;
   return (
     <>
     <section className="settings-section" aria-labelledby="provider-settings-heading">
@@ -85,10 +97,31 @@ export function ProviderSettings({
               <label>最大输出<input name="provider-max-output" type="number" inputMode="numeric" min="1" required value={profileDraft.maxOutput} onChange={(event) => { onClearConnectionResult(); onProfileDraftChange((current) => ({ ...current, maxOutput: Number(event.target.value) })); }} /></label>
             </div>
 
+            {providerRuntime === 'host' && <>
+              <label htmlFor="provider-reasoning-effort">推理强度（effort）</label>
+              <select
+                id="provider-reasoning-effort"
+                name="provider-reasoning-effort"
+                aria-describedby="provider-reasoning-effort-note"
+                value={effort}
+                onChange={(event) => {
+                  onClearConnectionResult();
+                  onProfileDraftChange((current) => ({ ...current, reasoningEffort: event.target.value || undefined }));
+                }}
+              >
+                <option value="">模型默认</option>
+                {levels.map((level) => <option value={level} key={level}>{level}</option>)}
+                {effort && !levels.includes(effort) && <option value={effort}>{effort}{effortUnavailable ? '（不支持）' : ''}</option>}
+              </select>
+              <p id="provider-reasoning-effort-note" className="compact-setting-note">{effortNote}</p>
+            </>}
+
             <p className="provider-secret-note">{providerRuntime === 'host'
               ? 'API Key 以明文保存在运行服务的电脑上，不保存在浏览器存储中，也不会随书稿备份导出。仅连接你信任的服务；编辑已有方案且 URL 未变时，留空可沿用已保存的 Key。'
               : '仅在你信任当前页面和目标 URL 时输入 API Key；测试时临时 Key 会直接发送到填写的 URL，当前页面脚本可读取且不会持久化。'}</p>
-            <p className="compact-setting-note">测试只检查 /models 是否可达及模型是否出现在返回列表中，不代表已验证实际生成接口的参数兼容性。</p>
+            <p className="compact-setting-note">{providerRuntime === 'host'
+              ? '测试会检查 /models；列表没有注明推理强度时，还会向生成接口发送几条不含书稿的极短请求来识别档位，可能产生少量费用。测试成功不代表实际生成一定成功。'
+              : '测试只检查 /models 是否可达及模型是否出现在返回列表中，不代表已验证实际生成接口的参数兼容性。'}</p>
             <div className="provider-form-actions">
               <button
                 type="button"

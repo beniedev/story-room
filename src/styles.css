@@ -3390,6 +3390,7 @@ h4 {
 }
 
 .provider-profile-form > input,
+.provider-profile-form > #provider-reasoning-effort-note,
 .provider-number-grid input {
   margin-block-end: 0.35rem;
 }

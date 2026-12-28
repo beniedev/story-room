@@ -6,7 +6,19 @@ export interface ProviderProfile {
   modelId: string;
   maxContext: number;
   maxOutput: number;
+  reasoningEffort?: string;
 }
+
+export type ProviderTestResult = {
+  ok: true;
+  modelId: string;
+  reasoningEfforts?: string[];
+};
+
+/** Absent when unknown; empty when the service does not act on reasoning effort. */
+export type ReasoningEffortResult = { reasoningEfforts?: string[] };
+
+export const REASONING_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 export const PROVIDER_PROFILES_STORAGE_KEY = 'story-native:provider-profiles';
 export const MAX_PROVIDER_CONTEXT_TOKENS = Number.MAX_SAFE_INTEGER;
@@ -47,6 +59,7 @@ const isProviderProfile = (value: unknown): value is ProviderProfile => {
     && typeof candidate.modelId === 'string'
     && typeof candidate.maxContext === 'number'
     && typeof candidate.maxOutput === 'number'
+    && (candidate.reasoningEffort === undefined || typeof candidate.reasoningEffort === 'string')
     && isValidProviderLimit(candidate.maxContext, MAX_PROVIDER_CONTEXT_TOKENS)
     && isValidProviderLimit(candidate.maxOutput, MAX_PROVIDER_OUTPUT_TOKENS);
 };
@@ -59,6 +72,7 @@ const normalizeProviderProfile = (profile: ProviderProfile): ProviderProfile => 
   modelId: profile.modelId,
   maxContext: Number(profile.maxContext),
   maxOutput: Number(profile.maxOutput),
+  ...(profile.reasoningEffort ? { reasoningEffort: profile.reasoningEffort } : {}),
 });
 
 export const readProviderProfiles = (stored: string | null): ProviderProfile[] => {

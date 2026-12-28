@@ -8,7 +8,6 @@ export type StoredProviderProfile = ProviderProfile & {
   topP?: number;
   frequencyPenalty?: number;
   presencePenalty?: number;
-  reasoningEffort?: string;
   verbosity?: string;
 };
 
@@ -24,6 +23,7 @@ export const safeProfile = (profile: StoredProviderProfile): ProviderProfile => 
   modelId: profile.modelId,
   maxContext: profile.maxContext,
   maxOutput: profile.maxOutput,
+  ...(profile.reasoningEffort ? { reasoningEffort: profile.reasoningEffort } : {}),
 });
 
 export const validateProfile = (profile: ProviderProfile) => {
@@ -39,6 +39,9 @@ export const validateProfile = (profile: ProviderProfile) => {
   if (!isValidProviderLimit(profile.maxContext, MAX_PROVIDER_CONTEXT_TOKENS)
     || !isValidProviderLimit(profile.maxOutput, MAX_PROVIDER_OUTPUT_TOKENS)) {
     throw new ProviderInputError('上下文与输出上限必须是合理的正整数。');
+  }
+  if (profile.reasoningEffort !== undefined && typeof profile.reasoningEffort !== 'string') {
+    throw new ProviderInputError('推理强度无效。');
   }
   if (typeof profile.baseUrl !== 'string') throw new ProviderInputError('连接地址必须是有效 URL。');
   parseProviderUrl(profile.baseUrl);
